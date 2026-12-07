@@ -963,8 +963,15 @@ type E2e {
   spanExportCheck: Void @check {
     let collector = ```js
       const http = require("http");
-      const root = require("/opt/dagger-jest/node_modules/@opentelemetry/otlp-transformer/build/src/generated/root.js");
-      const Request = root.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
+      const protobuf = require("protobufjs");
+      // Decode the OTLP fields this collector observes, independently of the exporter.
+      const Request = protobuf.parse(`
+        syntax = "proto3";
+        message ExportTraceServiceRequest { repeated ResourceSpans resource_spans = 1; }
+        message ResourceSpans { repeated ScopeSpans scope_spans = 2; }
+        message ScopeSpans { repeated Span spans = 2; }
+        message Span { string name = 5; fixed64 end_time_unix_nano = 8; }
+      `).root.lookupType("ExportTraceServiceRequest");
       module.exports.setup = async () => {
         const spans = {};
         const server = http.createServer((req, res) => {
@@ -1022,13 +1029,17 @@ type E2e {
       "module.exports = { globalSetup: './setup.js', globalTeardown: './teardown.js', maxWorkers: "
         + toString(workers) + " }\n"
     }
+    let telemetryFixture = fixture(files).withNewFile(
+      "package.json",
+      "{\"name\": \"fixture\", \"private\": true, \"devDependencies\": {\"jest\": \"30.2.0\", \"protobufjs\": \"8.6.6\"}}\n",
+    )
     let workers = outcome(
-      fixture(files).withNewFile("jest.config.js", config(2)),
+      telemetryFixture.withNewFile("jest.config.js", config(2)),
       jest,
     )
     assert(workers == "passed", "spans were lost with worker processes: " + workers)
     let inBand = outcome(
-      fixture(files).withNewFile("jest.config.js", config(1)),
+      telemetryFixture.withNewFile("jest.config.js", config(1)),
       jest,
     )
     assert(inBand == "passed", "spans were lost in band: " + inBand)
