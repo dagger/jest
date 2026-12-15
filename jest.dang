@@ -1429,7 +1429,7 @@ type JestProject {
   let installInputs(ws: Workspace!, root: String!): Directory! {
     let local = localDependencies(ws, root)
     if (local == null) {
-      ws.directory("/" + root, exclude: ["**/node_modules"], gitignore: true)
+      ws.directory("/" + root, exclude: ["**/node_modules", ".git"], gitignore: true)
     } else {
       let empty: [String!]! = []
       ws.directory(
@@ -1555,7 +1555,10 @@ type JestProject {
   let runner(ws: Workspace!): Container! {
     let root = installRoot(ws)
     let mount = root ?? path
-    let source = ws.directory("/" + mount, exclude: ["**/node_modules"], gitignore: true)
+    # Not .git: every commit, checkout or fetch rewrites it, so mounting it
+    # reruns every project on each of them. The run synthesizes an empty one
+    # for nested Dagger sessions instead (see testContainer).
+    let source = ws.directory("/" + mount, exclude: ["**/node_modules", ".git"], gitignore: true)
     let ctr = if (root == null) {
       tool.nodeBase("npm").withDirectory(tool.containerPath(mount), source)
     } else {
