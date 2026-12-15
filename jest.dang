@@ -838,20 +838,75 @@ type Jest {
   let libraryPath: String! = "/opt/dagger-jest"
 
   """
-  Build the otel library
+  The otel library: the committed bundle with the dependencies it imports at
+  runtime. dist is built and committed with the module (see buildReporter),
+  so no caller runs rollup or installs the build toolchain on first use.
   """
   let buildLibrary: Directory! {
-    let module = currentModule.source
+    # Only the bundle and the two files the install reads: nothing else about
+    # the module changes the library, and so the cache key of every test run.
+    let shipped = currentModule.source.filter(include: ["dist/**", "package.json", "bun.lock"])
 
     container
       .from("oven/bun:1.3.0-alpine@sha256:37e6b1cbe053939bccf6ae4507977ed957eaa6e7f275670b72ad6348e0d2c11f")
       .withMountedCache("/root/.bun/install/cache", cacheVolume("library-node-modules"))
       .withEnvVariable("BUN_INSTALL_CACHE_DIR", "/root/.bun/install/cache")
-      .withDirectory("/src", module)
+      .withDirectory("/src", shipped)
       .withWorkdir("/src")
-      .withExec(["bun", "install"])
-      .withExec(["bun", "run", "build"])
+      # The bundle keeps @opentelemetry, jest-environment-node and
+      # require-in-the-middle external, so they have to resolve at runtime;
+      # the build toolchain does not.
+      .withExec(["bun", "install", "--production", "--frozen-lockfile"])
       .directory("/src")
+  }
+
+  """
+  dist built from src, for the staleness check that keeps the committed copy
+  honest. Built in the same image and from the same files, so its output is
+  byte-identical to a correct dist.
+  """
+  let buildReporter: Directory! {
+    # Named rather than excluded, so editing the README or adding a directory
+    # does not rebuild. These are what `bun install` and `bun run build` read:
+    # rollup's config and tsconfig.json for build:js, tsconfig.build.json
+    # (which extends it) for build:types.
+    let sources = currentModule.source.filter(
+      include: [
+        "src/**",
+        "package.json",
+        "bun.lock",
+        "rollup.config.mjs",
+        "tsconfig.json",
+        "tsconfig.build.json",
+      ],
+    )
+
+    container
+      .from("oven/bun:1.3.0-alpine@sha256:37e6b1cbe053939bccf6ae4507977ed957eaa6e7f275670b72ad6348e0d2c11f")
+      .withMountedCache("/root/.bun/install/cache", cacheVolume("library-node-modules"))
+      .withEnvVariable("BUN_INSTALL_CACHE_DIR", "/root/.bun/install/cache")
+      .withDirectory("/src", sources)
+      .withWorkdir("/src")
+      .withExec(["bun", "install", "--frozen-lockfile"])
+      .withExec(["bun", "run", "build"])
+      .directory("/src/dist")
+  }
+
+  """
+  Why the committed dist does not match what src builds, or null. A rebuild
+  is reproducible, so any difference means dist was not rebuilt after an edit
+  to src: run `bun install && bun run build` and commit the result.
+  """
+  reporterStaleness: String {
+    let changed = buildReporter.changes(from: currentModule.source.directory("dist"))
+    let paths = (changed.addedPaths + changed.modifiedPaths + changed.removedPaths).uniq
+    if (paths.length == 0) {
+      null
+    } else {
+      "the committed dist does not match what src builds; rebuild it with "
+        + "`bun install && bun run build` and commit dist. Differing paths:\n"
+        + paths.map { p => "- " + p }.join("\n")
+    }
   }
 }
 

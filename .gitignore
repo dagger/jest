@@ -1,2 +1,5 @@
 node_modules
 dist
+# The otel library's own dist is committed, so no caller has to build it on
+# first use. Keep it in step with src: the e2e reporterFreshCheck fails if it drifts.
+!/dist/
