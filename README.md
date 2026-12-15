@@ -272,9 +272,19 @@ different version.
   need the build output.
 
 The install root, or the project itself, is mounted at `/src` without
-`node_modules`, without files ignored by `.gitignore`, and without `.git`
-(every commit would otherwise rerun every project; tests see an empty one,
-so a test that reads git history finds none).
+`node_modules`, without files ignored by `.gitignore`, without `.git` (every
+commit would otherwise rerun every project; tests see an empty one, so a test
+that reads git history finds none), and without the packages the project does
+not depend on: in a workspace every project installs at the same root, so
+without that an edit to any package would rerun every project's tests. A
+package is kept when the project's package, or one it depends on, mentions
+its name, when its own `package.json` states no name, and when it holds a
+package that is kept; a project that is not inside a package of its own, such
+as a root-level integration suite, keeps them all. Anything under the install
+root that is not a package directory, such as root-level config or shared
+fixtures, is mounted as before. A test that reads another package's files
+gets them once its `package.json` names that package, typically as a
+dependency.
 
 With `build` set, the package manager's `run build` runs in the project
 before the tests, when the nearest `package.json` at or above the project has
