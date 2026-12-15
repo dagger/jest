@@ -785,13 +785,10 @@ type Jest {
   Jest needs none of them.
   """
   let nodeBase(pm: String!): Container! {
-    let base = container
+    let common = container
       .from(baseImageAddress)
       .withMountedCache("/root/.npm", cacheVolume("npm-cache"))
       .withEnvVariable("npm_config_cache", "/root/.npm")
-      # Yarn 1's cache breaks under concurrent installs, so they take turns.
-      .withMountedCache("/root/.yarn-cache", cacheVolume("yarn-cache"), sharing: CacheSharingMode.LOCKED)
-      .withEnvVariable("YARN_CACHE_FOLDER", "/root/.yarn-cache")
       .withMountedCache("/root/.bun-cache", cacheVolume("bun-cache"))
       .withEnvVariable("BUN_INSTALL_CACHE_DIR", "/root/.bun-cache")
       .withMountedCache("/root/.corepack", cacheVolume("corepack"))
@@ -803,6 +800,16 @@ type Jest {
       .withEnvVariable("CYPRESS_INSTALL_BINARY", "0")
       .withEnvVariable("HUSKY", "0")
       .withEnvVariable("SKIP_INSTALL_SIMPLE_GIT_HOOKS", "1")
+    # Yarn 1's cache breaks under concurrent installs, so they take turns. A
+    # LOCKED mount serializes every exec that carries it engine-wide, the test
+    # runs built on the install included, so only yarn projects get it.
+    let base = if (pm == "yarn") {
+      common
+        .withMountedCache("/root/.yarn-cache", cacheVolume("yarn-cache"), sharing: CacheSharingMode.LOCKED)
+        .withEnvVariable("YARN_CACHE_FOLDER", "/root/.yarn-cache")
+    } else {
+      common
+    }
     if (pm == "pnpm" or pm == "yarn") {
       # Images from node 25 on no longer ship corepack, and --force replaces
       # the yarn they still ship.
