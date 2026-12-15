@@ -294,7 +294,7 @@ dagger settings -u jest installFlags                    # back to the default
 
 ```toml
 [modules.jest.settings]
-baseImageAddress = "node:22-alpine"   # default: node:25-alpine; any image with node and npm
+baseImageAddress = "node:22-alpine"   # default: node:25-alpine, pinned by digest; any image with node and npm
 packageManager = "pnpm"               # default: "" (detect); npm, yarn, pnpm or bun
 installFlags = ["--ignore-scripts"]   # default: []; appended to the install command
 environment = ["TZ=UTC"]              # default: []; KEY=VALUE for the build and the tests
