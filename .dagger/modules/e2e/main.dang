@@ -1099,7 +1099,7 @@ type E2e {
   package configs that load a shared file from the root: the root project
   runs them, so the packages are not keyed again, and each package's files
   are keyed under the root and filtered by that package's literal config.
-  Entering a package runs it on its own, with the whole workspace mounted.
+  Entering a package runs it on its own, with the root's files mounted.
   """
   monorepoCheck: Void @check {
     let test = "test('passes', () => {})\n"
@@ -1149,6 +1149,48 @@ type E2e {
       "packages/a test files",
     )
     own.get(key: "packages/a").testFiles(inA).test(inA)
+    null
+  }
+
+  """
+  A workspace package's run mounts the packages it depends on, transitively,
+  and leaves out the source of the others, so that editing one does not
+  rerun its tests. A needed package inside an unneeded one keeps its
+  holder, and a project that is no package of its own declares nothing, so
+  it keeps every package. Nothing fails when the narrowing silently stops
+  working, short of this check: a cache-key change has no other symptom.
+  """
+  unrelatedPackageCheck: Void @check {
+    let manifest(name: String!, deps: String!): String! {
+      "{\"name\": \"" + name + "\", \"version\": \"1.0.0\", \"main\": \"index.js\", \"dependencies\": {" + deps + "}}\n"
+    }
+    let tree = directory
+      .withNewFile(
+        "package.json",
+        "{\"name\": \"mono\", \"private\": true, \"workspaces\": [\"packages/*\", \"packages/host/inner\"], \"devDependencies\": {\"jest\": \"30.2.0\"}}\n",
+      )
+      .withNewFile(
+        "packages/app/package.json",
+        manifest("fixture-app", "\"fixture-lib\": \"1.0.0\", \"fixture-inner\": \"1.0.0\""),
+      )
+      .withNewFile("packages/app/jest.config.js", "module.exports = {}\n")
+      .withNewFile(
+        "packages/app/app.test.js",
+        "const fs = require('fs')\ntest('mount', () => {\n  expect(require('fixture-lib')).toBe('lib+util')\n  expect(require('fixture-inner')).toBe('inner')\n  expect(fs.existsSync(__dirname + '/../other/index.js')).toBe(false)\n})\n",
+      )
+      .withNewFile("packages/lib/package.json", manifest("fixture-lib", "\"fixture-util\": \"1.0.0\""))
+      .withNewFile("packages/lib/index.js", "module.exports = 'lib+' + require('fixture-util')\n")
+      .withNewFile("packages/util/package.json", manifest("fixture-util", ""))
+      .withNewFile("packages/util/index.js", "module.exports = 'util'\n")
+      .withNewFile("packages/other/package.json", manifest("fixture-other", ""))
+      .withNewFile("packages/other/index.js", "module.exports = 'other'\n")
+      .withNewFile("packages/host/package.json", manifest("fixture-host", ""))
+      .withNewFile("packages/host/inner/package.json", manifest("fixture-inner", ""))
+      .withNewFile("packages/host/inner/index.js", "module.exports = 'inner'\n")
+      .withNewFile("integration/jest.config.js", "module.exports = {}\n")
+      .withNewFile("integration/all.test.js", "test('all', () => { expect(require('../packages/other')).toBe('other') })\n")
+    let result = outcome(tree, jest)
+    assert(result == "passed", "a dependency was left out, or an unrelated package mounted: " + result)
     null
   }
 

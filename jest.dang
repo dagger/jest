@@ -1547,10 +1547,97 @@ type JestProject {
   }
 
   """
+  Every package.json under root except in node_modules, relative to root.
+  """
+  let manifestFiles(ws: Workspace!, root: String!): [String!]! {
+    ws
+      .search(
+        paths: [tool.absolutePath(root)],
+        globs: ["package.json", "!node_modules", "!.git"],
+        pattern: "",
+        filesOnly: true,
+      ).{{filePath}}
+      .map { hit => tool.relativeTo(root, tool.normalizePath(hit.filePath)) }
+  }
+
+  let manifestText(ws: Workspace!, root: String!, file: String!): String! {
+    ws.file("/" + tool.join(root, file)).contents
+  }
+
+  """
+  The directory of a root-relative manifest path, "" for the root's own.
+  """
+  let manifestDir(file: String!): String! {
+    file.split("/").dropLast(1).join("/")
+  }
+
+  """
+  Package directories under root, relative to it, that this project does not
+  depend on. The run leaves their source out, so editing one does not re-run
+  this project's tests: in a workspace every project installs at the same
+  root, and would otherwise be rerun by any edit in it.
+
+  Only directories holding a package.json are left out, and only for a
+  project inside a package below the install root: one that is not, such as
+  a root-level integration suite, reaches packages it never declares, so it
+  gets them all. Everything else under the root -- root-level config, shared
+  fixtures, testdata -- is mounted as before.
+  """
+  let unrelatedDirs(ws: Workspace!, root: String!): [String!]! {
+    let none: [String!]! = []
+    if (root == path) {
+      return none
+    }
+    let rel = tool.relativeTo(root, path)
+    let dirs = manifestFiles(ws, root).map { file => manifestDir(file) }
+    if (dirs.any { dir => dir != "" and (dir == rel or rel.hasPrefix(dir + "/")) } == false) {
+      return none
+    }
+    # The project's own package, the packages it sits inside or holds, and the
+    # install root's: what the run starts from.
+    let seeds = dirs.filter { dir =>
+      dir == "" or dir == rel or rel.hasPrefix(dir + "/") or dir.hasPrefix(rel + "/")
+    }
+    let needed = neededPackages(ws, root, seeds.uniq)
+    # Leaving a directory out leaves out everything below it, so one holding
+    # a needed package stays whole.
+    dirs
+      .filter { dir => dir != "" and needed.any { n => n == dir or n.hasPrefix(dir + "/") } == false }
+      .reduce(none) { acc, dir => acc + [dir, dir + "/**"] }
+      .uniq
+  }
+
+  """
+  The given package directories and, transitively, every package directory
+  whose name one of their manifests mentions, anywhere, not only as a
+  dependency. A manifest stating no name keeps its package, and every "name"
+  in it counts, nested ones included: leaving out a package a test needs
+  breaks the run, while keeping one only costs a rerun.
+  """
+  let neededPackages(ws: Workspace!, root: String!, dirs: [String!]!): [String!]! {
+    let manifests = manifestFiles(ws, root)
+    let texts = manifests
+      .filter { file => dirs.contains(manifestDir(file)) }
+      .map { file => manifestText(ws, root, file) }
+    let grown = (
+      dirs + manifests
+        .filter { file =>
+          let names = manifestText(ws, root, file).matchAll(`"name"\s*:\s*"([^"]+)"`).map { m => m.captures[0] ?? "" }
+          names.length == 0 or names.any { name => texts.any { text => text.contains("\"" + name + "\"") } }
+        }
+        .map { file => manifestDir(file) }
+    ).uniq
+    if (grown.length == dirs.length) { dirs } else { neededPackages(ws, root, grown) }
+  }
+
+  """
   Container that runs Jest, with this project as the working directory.
   With a package.json at or above the project, the install root's
   dependencies are installed and the source laid over them; otherwise npx
   fetches Jest on demand.
+
+  The source leaves out the packages the project does not depend on, so that
+  editing one does not rerun this project's tests: see unrelatedDirs.
   """
   let runner(ws: Workspace!): Container! {
     let root = installRoot(ws)
@@ -1558,7 +1645,11 @@ type JestProject {
     # Not .git: every commit, checkout or fetch rewrites it, so mounting it
     # reruns every project on each of them. The run synthesizes an empty one
     # for nested Dagger sessions instead (see testContainer).
-    let source = ws.directory("/" + mount, exclude: ["**/node_modules", ".git"], gitignore: true)
+    let source = ws.directory(
+      "/" + mount,
+      exclude: ["**/node_modules", ".git"] + unrelatedDirs(ws, mount),
+      gitignore: true,
+    )
     let ctr = if (root == null) {
       tool.nodeBase("npm").withDirectory(tool.containerPath(mount), source)
     } else {
