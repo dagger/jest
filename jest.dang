@@ -485,9 +485,12 @@ Toolchain to execute Jest tests
 """
 type Jest {
   """
-  The base image to use.
+  The base image to use. Defaults to node:25-alpine pinned by digest: a moving
+  tag invalidates every cached layer the moment the registry republishes it,
+  and can resolve differently on two engines. The digest is the multi-platform
+  index, so every architecture still resolves.
   """
-  baseImageAddress: String! = "node:25-alpine"
+  baseImageAddress: String! = "node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4"
 
   """
   Package manager to install with (npm, pnpm, yarn or bun). Empty detects it
@@ -829,8 +832,9 @@ type Jest {
 
   """
   The pinned image the report indexer runs in, the same for every project.
+  The default base image, so a run with default settings pulls one image.
   """
-  let indexerImage: String! = "node:25.2.1-alpine3.22"
+  let indexerImage: String! = "node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4"
 
   """
   Where the Dagger Jest library is mounted.
