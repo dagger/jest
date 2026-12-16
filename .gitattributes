@@ -1,0 +1,3 @@
+# dist is committed build output: keep its bytes exactly as the build writes
+# them (tslib's banner has CRLF line endings), or reporterFreshCheck fails.
+/dist/** -text
