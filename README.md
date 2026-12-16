@@ -272,7 +272,9 @@ different version.
   need the build output.
 
 The install root, or the project itself, is mounted at `/src` without
-`node_modules` and without files ignored by `.gitignore`.
+`node_modules`, without files ignored by `.gitignore`, and without `.git`
+(every commit would otherwise rerun every project; tests see an empty one,
+so a test that reads git history finds none).
 
 With `build` set, the package manager's `run build` runs in the project
 before the tests, when the nearest `package.json` at or above the project has
